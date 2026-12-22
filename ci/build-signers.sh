@@ -23,10 +23,10 @@ for app in Feather KSign; do
     ISIGN_SWIFT_SDK="$(xcrun --sdk macosx --show-sdk-path)" python3 "$ROOT/tests/check_swift_contract.py" "$app" "$src"
     derived="$ROOT/ci-work/derived-$app"
     args=(-project "$project" -scheme "$scheme" -configuration Release -sdk iphoneos
-          -destination 'generic/platform=iOS' -arch arm64 -derivedDataPath "$derived"
+          -destination 'generic/platform=iOS' -derivedDataPath "$derived"
           -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
           CODE_SIGN_IDENTITY= AD_HOC_CODE_SIGNING_ALLOWED=NO ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES=NO
-          DEPLOYMENT_LOCATION=NO)
+          DEPLOYMENT_LOCATION=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
     cd "$src"
     xcodebuild "${args[@]}" -resolvePackageDependencies -onlyUsePackageVersionsFromResolvedFile
     xcodebuild "${args[@]}" -disableAutomaticPackageResolution build
