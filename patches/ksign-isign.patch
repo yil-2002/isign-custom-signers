@@ -1,0 +1,166 @@
+diff --git a/Ksign/Backend/Observable/OptionsManager.swift b/Ksign/Backend/Observable/OptionsManager.swift
+index 177608e..bab8891 100644
+--- a/Ksign/Backend/Observable/OptionsManager.swift
++++ b/Ksign/Backend/Observable/OptionsManager.swift
+@@ -127,7 +127,7 @@ struct Options: Codable, Equatable {
+ 	static let defaultOptions = Options(
+ 		appAppearance: "Default",
+ 		minimumAppRequirement: "Default",
+-		ppqString: randomString(),
++		ppqString: "isign",
+ 		ppqProtection: true,
+ 		dynamicProtection: false,
+ 		identifiers: [:],
+diff --git a/Ksign/Backend/Server/ServerInstaller+Compute.swift b/Ksign/Backend/Server/ServerInstaller+Compute.swift
+index d674fc3..92665cf 100644
+--- a/Ksign/Backend/Server/ServerInstaller+Compute.swift
++++ b/Ksign/Backend/Server/ServerInstaller+Compute.swift
+@@ -39,12 +39,17 @@ extension ServerInstaller {
+ 	}
+ 	
+ 	var externalServerLink: String {
+-		let baseUrl = "https://api.palera.in/genPlist?bundleid=\(app.identifier!)&name=\(app.name!)&version=\(app.version!)&fetchurl=\(self.payloadEndpoint.absoluteString)"
+-		let encodedBaseUrl = baseUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
+-		let finalEncodedUrl = encodedBaseUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+-		
+-		return finalEncodedUrl
+-	}
++        var components = URLComponents(string: "https://ipa.148.116.94.239.nip.io/isign/semi-local/manifest.plist")!
++        components.queryItems = [
++            URLQueryItem(name: "bundleid", value: app.identifier!),
++            URLQueryItem(name: "name", value: app.name!),
++            URLQueryItem(name: "version", value: app.version!),
++            URLQueryItem(name: "fetchurl", value: self.payloadEndpoint.absoluteString),
++        ]
++        // Form decoders interpret an unescaped plus as space.
++        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
++        return components.url!.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
++    }
+ 
+ 	var iTunesLink: String {
+ 		_iTunesLink(with: plistEndpoint.absoluteString)
+diff --git a/Ksign/Backend/Server/ServerInstaller+TLS.swift b/Ksign/Backend/Server/ServerInstaller+TLS.swift
+index d571a1b..443f6dd 100644
+--- a/Ksign/Backend/Server/ServerInstaller+TLS.swift
++++ b/Ksign/Backend/Server/ServerInstaller+TLS.swift
+@@ -11,7 +11,6 @@ import Foundation
+ import NIOSSL
+ import NIOTLS
+ import Vapor
+-import SystemConfiguration.CaptiveNetwork
+ 
+ // MARK: - Class extension: TLS/Setup
+ extension ServerInstaller {
+@@ -34,7 +33,7 @@ extension ServerInstaller {
+ 		
+ 		app.http.server.configuration.hostname = Self.sni
+ 		app.http.server.configuration.tcpNoDelay = true
+-		app.http.server.configuration.address = .hostname("0.0.0.0", port: port)
++		app.http.server.configuration.address = .hostname(ServerInstaller.getServerMethod() == 1 ? "127.0.0.1" : "0.0.0.0", port: port)
+ 		app.http.server.configuration.port = port
+ 		app.routes.defaultMaxBodySize = "128mb"
+ 		app.routes.caseInsensitive = false
+@@ -43,17 +42,15 @@ extension ServerInstaller {
+ 	}
+ 	
+ 	// MARK: Files/IP
+-	static let sni: String = {
++	static var sni: String {
+ 		let localhost = "127.0.0.1"
+ 		
+ 		if getServerMethod() == 1 {
+-			return !ServerInstaller.getIPFix()
+-			? (getLocalAddress() ?? localhost)
+-			: localhost
++			return localhost
+ 		} else {
+ 			return readCommonName() ?? localhost
+ 		}
+-	}()
++	}
+ 	
+ 	static func tls() throws -> TLSConfiguration? {
+ 		guard
+@@ -105,35 +102,4 @@ extension ServerInstaller {
+ 		return Bundle.main.url(forResource: name, withExtension: ext)
+ 	}
+ 	
+-	static func getLocalAddress() -> String? {
+-		var address: String?
+-		var ifaddr: UnsafeMutablePointer<ifaddrs>?
+-		
+-		if getifaddrs(&ifaddr) == 0 {
+-			var ptr = ifaddr
+-			while ptr != nil {
+-				let interface = ptr!.pointee
+-				let addrFamily = interface.ifa_addr.pointee.sa_family
+-				
+-				if addrFamily == UInt8(AF_INET) {
+-					
+-					let name = String(cString: interface.ifa_name)
+-					if name == "en0" || name == "pdp_ip0" {
+-						
+-						var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+-						if getnameinfo(interface.ifa_addr, socklen_t(interface.ifa_addr.pointee.sa_len),
+-									   &hostname, socklen_t(hostname.count),
+-									   nil, socklen_t(0), NI_NUMERICHOST) == 0 {
+-							address = String(cString: hostname)
+-						}
+-						
+-					}
+-				}
+-				ptr = ptr!.pointee.ifa_next
+-			}
+-			freeifaddrs(ifaddr)
+-		}
+-		
+-		return address
+-	}
+ }
+diff --git a/Ksign/Backend/Server/ServerInstaller.swift b/Ksign/Backend/Server/ServerInstaller.swift
+index 6aab440..0190fe0 100644
+--- a/Ksign/Backend/Server/ServerInstaller.swift
++++ b/Ksign/Backend/Server/ServerInstaller.swift
+@@ -98,18 +98,12 @@ class ServerInstaller: Identifiable, ObservableObject {
+ 	}
+ 		
+ 	static func getServerMethod() -> Int {
+-		UserDefaults.standard.integer(forKey: "Feather.serverMethod")
++		UserDefaults.standard.object(forKey: "Feather.serverMethod") as? Int ?? 1
+ 	}
+ 	
+-	static func getIPFix() -> Bool {
+-		UserDefaults.standard.bool(forKey: "Feather.ipFix")
+-	}
+ 	
+ 	static func setServerMethod(_ method: Int) {
+ 		UserDefaults.standard.set(method, forKey: "Feather.serverMethod")
+ 	}
+ 	
+-	static func setIPFix(_ enabled: Bool) {
+-		UserDefaults.standard.set(enabled, forKey: "Feather.ipFix")
+-	}
+ }
+diff --git a/Ksign/Views/Settings/Installation/Server & SSL/ServerView.swift b/Ksign/Views/Settings/Installation/Server & SSL/ServerView.swift
+index f58b6ca..2245164 100644
+--- a/Ksign/Views/Settings/Installation/Server & SSL/ServerView.swift	
++++ b/Ksign/Views/Settings/Installation/Server & SSL/ServerView.swift	
+@@ -10,7 +10,7 @@ import NimbleJSON
+ import NimbleViews
+ 
+ struct ServerView: View {
+-	@AppStorage("Feather.ipFix") private var _ipFix: Bool = false
++
+ 	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 1
+ 	
+ 	private let _serverMethods: [String] = [
+@@ -29,8 +29,7 @@ struct ServerView: View {
+ 						Text(_serverMethods[index]).tag(index)
+ 					}
+ 				}
+-				Toggle(.localized("Only use localhost address"), systemImage: "lifepreserver", isOn: $_ipFix)
+-					.disabled(_serverMethod != 1)
++
+ 			}
+ 			
+ 			Section {

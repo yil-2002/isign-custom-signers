@@ -1,0 +1,12 @@
+upstream/
+ci-work/
+check-*/
+dist/
+__pycache__/
+.pytest_cache/
+oracle-api/main.base.py
+oracle-api/main.py
+oracle-api/image/
+oracle-api/deploy.sh
+oracle-api/main.patch
+oracle-api/Dockerfile

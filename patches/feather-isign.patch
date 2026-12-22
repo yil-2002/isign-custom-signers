@@ -1,0 +1,165 @@
+diff --git a/Feather/Backend/Observable/OptionsManager.swift b/Feather/Backend/Observable/OptionsManager.swift
+index 39b3a73..e107916 100644
+--- a/Feather/Backend/Observable/OptionsManager.swift
++++ b/Feather/Backend/Observable/OptionsManager.swift
+@@ -148,8 +148,8 @@ struct Options: Codable, Equatable {
+ 		
+ 		injectPath: .executable_path,
+ 		injectFolder: .frameworks,
+-		ppqString: randomString(),
+-		ppqProtection: false,
++		ppqString: "isign",
++		ppqProtection: true,
+ 		dynamicProtection: false,
+ 		identifiers: [:],
+ 		displayNames: [:],
+diff --git a/Feather/Backend/Server/ServerInstaller+Compute.swift b/Feather/Backend/Server/ServerInstaller+Compute.swift
+index 091d191..f520786 100644
+--- a/Feather/Backend/Server/ServerInstaller+Compute.swift
++++ b/Feather/Backend/Server/ServerInstaller+Compute.swift
+@@ -39,12 +39,17 @@ extension ServerInstaller {
+ 	}
+ 	
+ 	var externalServerLink: String {
+-		let baseUrl = "https://api.palera.in/genPlist?bundleid=\(app.identifier!)&name=\(app.name!)&version=\(app.version!)&fetchurl=\(self.payloadEndpoint.absoluteString)"
+-		let encodedBaseUrl = baseUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
+-		let finalEncodedUrl = encodedBaseUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+-		
+-		return finalEncodedUrl
+-	}
++        var components = URLComponents(string: "https://ipa.148.116.94.239.nip.io/isign/semi-local/manifest.plist")!
++        components.queryItems = [
++            URLQueryItem(name: "bundleid", value: app.identifier!),
++            URLQueryItem(name: "name", value: app.name!),
++            URLQueryItem(name: "version", value: app.version!),
++            URLQueryItem(name: "fetchurl", value: self.payloadEndpoint.absoluteString),
++        ]
++        // Form decoders interpret an unescaped plus as space.
++        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
++        return components.url!.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
++    }
+ 
+ 	var iTunesLink: String {
+ 		_iTunesLink(with: plistEndpoint.absoluteString)
+diff --git a/Feather/Backend/Server/ServerInstaller+TLS.swift b/Feather/Backend/Server/ServerInstaller+TLS.swift
+index 14f720b..3b83e92 100644
+--- a/Feather/Backend/Server/ServerInstaller+TLS.swift
++++ b/Feather/Backend/Server/ServerInstaller+TLS.swift
+@@ -11,7 +11,6 @@ import Foundation
+ import NIOSSL
+ import NIOTLS
+ import Vapor
+-import SystemConfiguration.CaptiveNetwork
+ 
+ // MARK: - Class extension: TLS/Setup
+ extension ServerInstaller {
+@@ -34,7 +33,7 @@ extension ServerInstaller {
+ 		
+ 		app.http.server.configuration.hostname = sni()
+ 		app.http.server.configuration.tcpNoDelay = true
+-		app.http.server.configuration.address = .hostname("0.0.0.0", port: port)
++		app.http.server.configuration.address = .hostname(getServerMethod() == 1 ? "127.0.0.1" : "0.0.0.0", port: port)
+ 		app.http.server.configuration.port = port
+ 		app.routes.defaultMaxBodySize = "128mb"
+ 		app.routes.caseInsensitive = false
+@@ -47,9 +46,7 @@ extension ServerInstaller {
+ 		let localhost = "127.0.0.1"
+ 		
+ 		if getServerMethod() == 1 {
+-			return !self.getIPFix()
+-				? (Self.getLocalAddress() ?? localhost)
+-				: localhost
++			return localhost
+ 		} else {
+ 			return readCommonName() ?? localhost
+ 		}
+@@ -101,35 +98,4 @@ extension ServerInstaller {
+ 		return nil
+ 	}
+ 	
+-	static func getLocalAddress() -> String? {
+-		var address: String?
+-		var ifaddr: UnsafeMutablePointer<ifaddrs>?
+-		
+-		if getifaddrs(&ifaddr) == 0 {
+-			var ptr = ifaddr
+-			while ptr != nil {
+-				let interface = ptr!.pointee
+-				let addrFamily = interface.ifa_addr.pointee.sa_family
+-				
+-				if addrFamily == UInt8(AF_INET) {
+-					
+-					let name = String(cString: interface.ifa_name)
+-					if name == "en0" || name == "pdp_ip0" {
+-						
+-						var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+-						if getnameinfo(interface.ifa_addr, socklen_t(interface.ifa_addr.pointee.sa_len),
+-						               &hostname, socklen_t(hostname.count),
+-						               nil, socklen_t(0), NI_NUMERICHOST) == 0 {
+-							address = String(cString: hostname)
+-						}
+-						
+-					}
+-				}
+-				ptr = ptr!.pointee.ifa_next
+-			}
+-			freeifaddrs(ifaddr)
+-		}
+-		
+-		return address
+-	}
+ }
+diff --git a/Feather/Backend/Server/ServerInstaller.swift b/Feather/Backend/Server/ServerInstaller.swift
+index f0f596d..b59ab1b 100644
+--- a/Feather/Backend/Server/ServerInstaller.swift
++++ b/Feather/Backend/Server/ServerInstaller.swift
+@@ -102,10 +102,7 @@ class ServerInstaller: Identifiable, ObservableObject {
+ 	}
+ 		
+ 	func getServerMethod() -> Int {
+-		UserDefaults.standard.integer(forKey: "Feather.serverMethod")
++		UserDefaults.standard.object(forKey: "Feather.serverMethod") as? Int ?? 1
+ 	}
+ 	
+-	func getIPFix() -> Bool {
+-		UserDefaults.standard.bool(forKey: "Feather.ipFix")
+-	}
+ }
+diff --git a/Feather/Views/Library/Install/InstallPreviewView.swift b/Feather/Views/Library/Install/InstallPreviewView.swift
+index 9d18fe1..2787433 100644
+--- a/Feather/Views/Library/Install/InstallPreviewView.swift
++++ b/Feather/Views/Library/Install/InstallPreviewView.swift
+@@ -16,7 +16,7 @@ struct InstallPreviewView: View {
+ 
+ 	@AppStorage("Feather.useShareSheetForArchiving") private var _useShareSheet: Bool = false
+ 	@AppStorage("Feather.installationMethod") private var _installationMethod: Int = 0
+-	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 0
++	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 1
+ 	@State private var _isWebviewPresenting = false
+ 	@State private var progressTask: Task<Void, Never>?
+ 	
+diff --git a/Feather/Views/Settings/Installation/Server & SSL/ServerView.swift b/Feather/Views/Settings/Installation/Server & SSL/ServerView.swift
+index 014fb23..5dcbd52 100644
+--- a/Feather/Views/Settings/Installation/Server & SSL/ServerView.swift	
++++ b/Feather/Views/Settings/Installation/Server & SSL/ServerView.swift	
+@@ -48,8 +48,8 @@ extension ServerView {
+ 
+ // MARK: - View
+ struct ServerView: View {
+-	@AppStorage("Feather.ipFix") private var _ipFix: Bool = false
+-	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 0
++
++	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 1
+ 	private let _serverMethods: [String] = [.localized("Fully Local"), .localized("Semi Local")]
+ 	
+ 	private let _dataService = NBFetchService()
+@@ -64,8 +64,7 @@ struct ServerView: View {
+ 						Text(_serverMethods[index]).tag(index)
+ 					}
+ 				}
+-				Toggle(.localized("Only use localhost address"), systemImage: "lifepreserver", isOn: $_ipFix)
+-					.disabled(_serverMethod != 1)
++
+ 			}
+ 			
+ 			Section {

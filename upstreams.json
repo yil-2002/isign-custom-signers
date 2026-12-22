@@ -1,0 +1,38 @@
+{
+  "Feather": {
+    "url": "https://github.com/khcrysalis/Feather.git",
+    "commit": "dcd33d8483120d6c59cf20add4993e9920c39226",
+    "project": "Feather.xcodeproj",
+    "scheme": "Feather",
+    "submodules": [
+      {
+        "path": "IDeviceKitten",
+        "commit": "837cf1e14d4875771dd5ee1b754a4c86215c5db3"
+      },
+      {
+        "path": "Zsign",
+        "commit": "c4ba9da4283031c07efa03bce42c4b8602d22e73"
+      }
+    ],
+    "license": "LICENSE",
+    "patch": "patches/feather-isign.patch"
+  },
+  "KSign": {
+    "url": "https://github.com/Nyasami/Ksign.git",
+    "commit": "c14dedc0c9dadb669021cce83435b14f781b8412",
+    "project": "Ksign.xcodeproj",
+    "scheme": "Ksign",
+    "submodules": [
+      {
+        "path": "IDeviceKit",
+        "commit": "837cf1e14d4875771dd5ee1b754a4c86215c5db3"
+      },
+      {
+        "path": "Zsign",
+        "commit": "6ffe703df73ef9069adacdbb19d571f11a69a801"
+      }
+    ],
+    "license": "LICENSE",
+    "patch": "patches/ksign-isign.patch"
+  }
+}
